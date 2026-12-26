@@ -912,6 +912,9 @@ form.addEventListener('submit', async (e) => {
 // ------------------------------------------------------------------ go!
 
 loadLetters().catch((err) => toast(err.message, true));
+api('GET', '/api/version')
+  .then(({ version }) => ($('#app-version').textContent = `Briefkarte ${version}`))
+  .catch(() => {});
 // Keep "checked 5 min ago" current.
 setInterval(renderRefresh, 60 * 1000);
 // Allow linking straight to the "new letter" form: /#new

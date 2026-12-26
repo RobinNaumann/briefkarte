@@ -492,7 +492,15 @@ main { flex: 1; min-height: 0; }
 
 /* ------------------------------------------------------------ contacts */
 
-#view-contacts { overflow-y: auto; }
+#view-contacts { overflow-y: auto; flex-direction: column; }
+
+.app-version {
+  margin-top: auto;
+  padding: 0 1.5rem 1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
 
 .contacts {
   width: 100%;

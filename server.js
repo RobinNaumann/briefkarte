@@ -12,6 +12,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = process.env.DATA_DIR ?? path.join(ROOT, 'data');
 const PORT = Number(process.env.PORT ?? 3000);
+// Set by the Dockerfile; "dev" when running from a checkout.
+const VERSION = process.env.APP_VERSION || 'dev';
 // Pause between DHL requests when refreshing several letters, to go easy on the API.
 const DHL_PAUSE_MS = 1000;
 
@@ -203,6 +205,11 @@ async function route(req, res) {
       return;
     }
     throw new HttpError(405, 'Method not allowed');
+  }
+
+  if (pathname === '/api/version') {
+    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
+    return send(res, 200, { version: VERSION });
   }
 
   if (pathname === '/api/refresh') {
