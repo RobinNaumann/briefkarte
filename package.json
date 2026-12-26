@@ -1,0 +1,13 @@
+{
+  "name": "briefkarte",
+  "version": "1.0.0",
+  "description": "A whimsical personal letter tracker with a map",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  }
+}
