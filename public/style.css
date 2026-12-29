@@ -175,7 +175,8 @@ main { flex: 1; min-height: 0; }
 .stat.delivered b { color: var(--delivered); }
 
 .refresh-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: -0.35rem; }
-.refresh-row span { font-size: 0.8rem; color: var(--ink-soft); font-weight: 600; }
+.refresh-row span { font-size: 0.8rem; color: var(--ink-soft); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refresh-row .btn { flex-shrink: 0; }
 .refresh-row .btn:disabled:not(.busy) { cursor: default; opacity: 0.5; }
 
 /* ------------------------------------------------------------ filters */
@@ -469,6 +470,8 @@ main { flex: 1; min-height: 0; }
 .popup .small { font-size: 0.8rem; color: var(--ink-soft); margin: 0.25rem 0; }
 .popup .warn { color: var(--danger); font-size: 0.8rem; margin: 0.25rem 0; }
 .popup code { font-size: 0.78rem; }
+.leaflet-container a.dhl-link { color: var(--ink); text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
+.leaflet-container a.dhl-link:hover { color: var(--transit); text-decoration-color: currentColor; }
 
 .popup details { margin-top: 0.5rem; }
 .popup summary { cursor: pointer; font-weight: 700; font-size: 0.8rem; color: var(--ink-soft); }
@@ -540,6 +543,9 @@ main { flex: 1; min-height: 0; }
 
 .addresses { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.4rem; }
 .addresses li { white-space: pre-line; font-size: 0.85rem; background: var(--paper); border-radius: var(--r-sm); padding: 0.45rem 0.65rem; }
+.addresses .addr-label { display: block; white-space: normal; margin-bottom: 0.15rem; }
+.addr-label { font-weight: 700; color: var(--ink); }
+dd .addr-label { font-size: 0.75rem; background: var(--paper); border-radius: var(--r-sm); padding: 0.05rem 0.4rem; }
 
 .history { margin: 0; padding: 0; list-style: none; font-size: 0.85rem; }
 

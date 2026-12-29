@@ -26,8 +26,9 @@ await store.load();
 
 const FIELDS = [
   'direction', 'name', 'description', 'senderName', 'senderCity', 'senderCountry',
-  'recipientName', 'recipientAddress', 'dateSent', 'trackingNumber', 'status',
+  'recipientName', 'recipientAddress', 'recipientAddressLabel', 'dateSent', 'trackingNumber', 'status',
 ];
+const LABEL_MAX = 60;
 
 function sanitize(input) {
   const out = {};
@@ -36,8 +37,26 @@ function sanitize(input) {
   }
   if (out.direction && !['sent', 'received'].includes(out.direction)) out.direction = 'sent';
   if (out.status && !['in_transit', 'delivered'].includes(out.status)) out.status = 'in_transit';
+  if (out.recipientAddressLabel) out.recipientAddressLabel = out.recipientAddressLabel.replace(/\s+/g, ' ').slice(0, LABEL_MAX);
   if (out.trackingNumber) out.trackingNumber = out.trackingNumber.replace(/\s+/g, '').toUpperCase();
   return out;
+}
+
+// A label ("Home", "Work in Brazil") belongs to a friend's address, not to one
+// letter: saving it on one letter gives every letter to that address the same label.
+const sameText = (a, b) => (a ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === (b ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+function shareLabel(letter) {
+  if (!letter.recipientName || !letter.recipientAddress) return [];
+  const changed = [];
+  for (const other of store.all()) {
+    if (other === letter || other.recipientAddressLabel === letter.recipientAddressLabel) continue;
+    if (sameText(other.recipientName, letter.recipientName) && sameText(other.recipientAddress, letter.recipientAddress)) {
+      other.recipientAddressLabel = letter.recipientAddressLabel;
+      changed.push(other.id);
+    }
+  }
+  return changed;
 }
 
 async function locate(letter) {
@@ -78,6 +97,7 @@ async function createLetter(input) {
     senderCountry: '',
     recipientName: '',
     recipientAddress: '',
+    recipientAddressLabel: '',
     dateSent: now.slice(0, 10),
     trackingNumber: '',
     status: 'in_transit',
@@ -87,6 +107,7 @@ async function createLetter(input) {
   };
   await locate(letter);
   await track(letter);
+  if ('recipientAddressLabel' in data) shareLabel(letter);
   return store.add(letter);
 }
 
@@ -99,6 +120,7 @@ async function updateLetter(id, input) {
   Object.assign(letter, data, { updatedAt: new Date().toISOString() });
   await locate(letter);
   if (trackingChanged) await track(letter);
+  if ('recipientAddressLabel' in data) shareLabel(letter);
   await store.save();
   return letter;
 }
@@ -115,20 +137,26 @@ async function refreshLetter(id) {
 // Tracking is only checked when the user asks for it: one letter at a time,
 // or all letters still on their way via refreshAll(). Nothing runs on a timer.
 let refreshing = null;
+// How far the running refreshAll() has got, so the page can show progress.
+let progress = { running: false, done: 0, total: 0, failed: 0, current: null };
 
 function refreshAll() {
   // A second click while a refresh is running joins the running one.
   refreshing ??= (async () => {
     const due = store.all().filter((l) => l.status === 'in_transit' && l.trackingNumber);
-    let failed = 0;
+    progress = { running: true, done: 0, total: due.length, failed: 0, current: null };
     for (const [i, letter] of due.entries()) {
+      progress.current = letter.name;
       if (i > 0) await new Promise((r) => setTimeout(r, DHL_PAUSE_MS));
       await track(letter);
-      if (letter.tracking?.error) failed++;
+      if (letter.tracking?.error) progress.failed++;
+      progress.done++;
     }
+    progress.current = null;
     await store.save();
-    return { checked: due.length, failed, letters: store.all() };
+    return { checked: due.length, failed: progress.failed, letters: store.all() };
   })().finally(() => {
+    progress.running = false;
     refreshing = null;
   });
   return refreshing;
@@ -213,6 +241,7 @@ async function route(req, res) {
   }
 
   if (pathname === '/api/refresh') {
+    if (req.method === 'GET') return send(res, 200, progress);
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
     return send(res, 200, await refreshAll());
   }

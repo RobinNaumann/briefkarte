@@ -35,6 +35,8 @@ const fmtDateTime = (d) => (d ? dateTimeFmt.format(new Date(d)) : '—');
 
 const friendOf = (l) => (l.direction === 'sent' ? l.recipientName : l.senderName) || 'Someone';
 const keyOf = (name) => (name ?? '').trim().toLowerCase();
+// Same address, ignoring case and line breaks.
+const sameAddress = (a, b) => keyOf(a).replace(/\s+/g, ' ') === keyOf(b).replace(/\s+/g, ' ');
 
 const DAY_MS = 86_400_000;
 const dayNum = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
@@ -75,6 +77,16 @@ async function loadLetters() {
   state.letters = await api('GET', '/api/letters');
   state.letters.sort((a, b) => (b.dateSent || '').localeCompare(a.dateSent || ''));
   render();
+}
+
+// The server gives every letter to the same friend and address the same label; do the same here.
+function shareLabel(letter) {
+  if (!letter.recipientName || !letter.recipientAddress) return;
+  for (const l of state.letters) {
+    if (keyOf(l.recipientName) === keyOf(letter.recipientName) && sameAddress(l.recipientAddress, letter.recipientAddress)) {
+      l.recipientAddressLabel = letter.recipientAddressLabel;
+    }
+  }
 }
 
 function upsert(letter) {
@@ -173,6 +185,12 @@ function osmLink(query, text = query) {
   return `<a class="osm-link" href="${url}" target="_blank" rel="noopener noreferrer" title="Open in OpenStreetMap">${esc(text)}</a>`;
 }
 
+// A link to DHL's public tracking page for this shipment.
+function dhlLink(code) {
+  const url = `https://www.dhl.de/en/privatkunden/pakete-empfangen/verfolgen.html?piececode=${encodeURIComponent(code)}`;
+  return `<a class="dhl-link" href="${url}" target="_blank" rel="noopener noreferrer" title="Open on dhl.de"><code>${esc(code)}</code></a>`;
+}
+
 function popupHtml(l) {
   const t = l.tracking;
   const events = t?.events?.length
@@ -193,9 +211,9 @@ function popupHtml(l) {
       ${l.description ? `<p class="desc">${esc(l.description)}</p>` : ''}
       <dl class="route">
         <dt>From</dt><dd>${esc(l.senderName || '?')}${from ? `<br>${osmLink(from)}` : ''}</dd>
-        <dt>To</dt><dd>${esc(l.recipientName || '?')}${address ? `<br>${osmLink(address)}` : ''}</dd>
+        <dt>To</dt><dd>${esc(l.recipientName || '?')}${l.recipientAddressLabel ? ` <span class="addr-label">${esc(l.recipientAddressLabel)}</span>` : ''}${address ? `<br>${osmLink(address)}` : ''}</dd>
         <dt>Sent</dt><dd>${fmtDate(l.dateSent)}</dd>
-        ${l.trackingNumber ? `<dt>DHL</dt><dd><code>${esc(l.trackingNumber)}</code></dd>` : ''}
+        ${l.trackingNumber ? `<dt>DHL</dt><dd>${dhlLink(l.trackingNumber)}</dd>` : ''}
       </dl>
       ${t?.statusText ? `<p class="small">${esc(t.statusText)}</p>` : ''}
       ${t && t.found === false ? `<p class="small">${esc(t.message)}</p>` : ''}
@@ -325,7 +343,7 @@ function matchesFilters(l) {
     if ((f.from !== null && day < f.from) || (f.to !== null && day > f.to)) return false;
   }
   if (f.q) {
-    const haystack = [l.name, l.description, l.senderName, l.senderCity, l.senderCountry, l.recipientName, l.recipientAddress, l.trackingNumber]
+    const haystack = [l.name, l.description, l.senderName, l.senderCity, l.senderCountry, l.recipientName, l.recipientAddress, l.recipientAddressLabel, l.trackingNumber]
       .join(' ')
       .toLowerCase();
     return f.q.toLowerCase().split(/\s+/).every((word) => haystack.includes(word));
@@ -416,6 +434,9 @@ function renderRefresh() {
   btn.title = due.length
     ? `Ask DHL about ${due.length} ${due.length === 1 ? 'letter' : 'letters'} on the way`
     : 'No letters on the way with a tracking number';
+  // While a refresh runs, the label shows its progress instead.
+  if (btn.classList.contains('busy')) return;
+  $('#last-checked').title = '';
   // Show the oldest check, since that's how stale the picture can be.
   $('#last-checked').textContent = !due.length
     ? 'Nothing to track'
@@ -429,9 +450,20 @@ $('#refresh-all').addEventListener('click', async () => {
   const count = trackable().length;
   btn.disabled = true;
   btn.classList.add('busy');
-  btn.textContent = `Asking DHL… (${count})`;
+  btn.textContent = 'Asking DHL…';
+  showProgress({ done: 0, total: count, failed: 0, current: null });
+  // The server works through the letters one by one; check how far it is.
+  const poll = setInterval(async () => {
+    try {
+      const p = await api('GET', '/api/refresh');
+      if (p.running) showProgress(p);
+    } catch {
+      // A missed update is fine, the next one will catch up.
+    }
+  }, 600);
   try {
     const { checked, failed, letters } = await api('POST', '/api/refresh');
+    clearInterval(poll);
     state.letters = letters.sort((a, b) => (b.dateSent || '').localeCompare(a.dateSent || ''));
     map.closePopup();
     render();
@@ -439,11 +471,24 @@ $('#refresh-all').addEventListener('click', async () => {
   } catch (err) {
     toast(err.message, true);
   } finally {
+    clearInterval(poll);
     btn.classList.remove('busy');
     btn.textContent = 'Refresh tracking';
     renderRefresh();
   }
 });
+
+function showProgress({ done, total, failed, current }) {
+  const el = $('#last-checked');
+  const step = Math.min(done + 1, total);
+  el.textContent = current
+    ? `Checking ${step} of ${total}: ${current}…`
+    : done >= total && total
+      ? `Saving ${total} ${total === 1 ? 'result' : 'results'}…`
+      : `Checking ${total} ${total === 1 ? 'letter' : 'letters'}…`;
+  el.title = el.textContent + (failed ? ` (${failed} failed so far)` : '');
+  $('#refresh-all').textContent = `Asking DHL… ${done}/${total}`;
+}
 
 function renderStats() {
   const transit = state.letters.filter(isTransit).length;
@@ -511,15 +556,21 @@ function renderContacts() {
   for (const l of state.letters) {
     const name = friendOf(l);
     const key = name.trim().toLowerCase();
-    if (!friends.has(key)) friends.set(key, { name, sent: [], received: [], addresses: new Set() });
+    if (!friends.has(key)) friends.set(key, { name, sent: [], received: [], addresses: [] });
     const f = friends.get(key);
+    // Letters are sorted newest first, so the first label seen is the latest one.
+    const addAddress = (text, label = '') => {
+      const known = f.addresses.find((a) => sameAddress(a.text, text));
+      if (!known) f.addresses.push({ text, label });
+      else if (!known.label) known.label = label;
+    };
     if (l.direction === 'sent') {
       f.sent.push(l);
-      if (l.recipientAddress) f.addresses.add(l.recipientAddress.trim());
+      if (l.recipientAddress) addAddress(l.recipientAddress.trim(), l.recipientAddressLabel);
     } else {
       f.received.push(l);
       const from = [l.senderCity, l.senderCountry].filter(Boolean).join(', ');
-      if (from) f.addresses.add(from);
+      if (from) addAddress(from);
     }
   }
 
@@ -554,7 +605,7 @@ function renderContacts() {
             </div>
             <button class="btn btn-small" data-friend="${esc(keyOf(f.name))}">Show on map</button>
           </header>
-          ${f.addresses.size ? `<h4>Addresses</h4><ul class="addresses">${[...f.addresses].map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+          ${f.addresses.length ? `<h4>Addresses</h4><ul class="addresses">${f.addresses.map((a) => `<li>${a.label ? `<b class="addr-label">${esc(a.label)}</b>` : ''}${esc(a.text)}</li>`).join('')}</ul>` : ''}
           <h4>Letters</h4>
           <ul class="history">${history}</ul>
         </article>`;
@@ -761,7 +812,7 @@ function prefillMe(direction) {
 // Everything we know about the people in your letters, most recent first.
 function buildDirectory() {
   const names = new Map(); // key → display name
-  const addresses = new Map(); // key → [address, …]
+  const addresses = new Map(); // key → [{ address, label }, …]
   const places = new Map(); // key → [{ city, country }, …]
   const cities = new Set();
   const push = (map, key, value, same) => {
@@ -774,7 +825,7 @@ function buildDirectory() {
       if (name && !names.has(keyOf(name))) names.set(keyOf(name), name);
     }
     if (l.recipientName && l.recipientAddress) {
-      push(addresses, keyOf(l.recipientName), l.recipientAddress.trim(), (a, b) => keyOf(a) === keyOf(b));
+      push(addresses, keyOf(l.recipientName), { address: l.recipientAddress.trim(), label: l.recipientAddressLabel || '' }, (a, b) => sameAddress(a.address, b.address));
     }
     if (l.senderName && l.senderCity) {
       push(places, keyOf(l.senderName), { city: l.senderCity, country: l.senderCountry }, (a, b) => keyOf(a.city) === keyOf(b.city));
@@ -806,7 +857,7 @@ function autofill(field, value) {
 function onRecipientName() {
   const f = form.elements;
   const known = directory.addresses.get(keyOf(f.recipientName.value)) ?? [];
-  autofill(f.recipientAddress, known[0]);
+  autofill(f.recipientAddress, known[0]?.address);
   renderAddressSuggestions();
 }
 
@@ -816,16 +867,19 @@ function onSenderName() {
   if (autofill(f.senderCity, place?.city) && place?.country) setCountry(place.country);
 }
 
-// When a friend has more than one known address, offer them all.
+// When a friend has more than one known address, offer them all, by label
+// where they have one. Also fills in the label of a known address.
 function renderAddressSuggestions() {
   const f = form.elements;
   const box = $('#address-suggestions');
   const known = directory.addresses.get(keyOf(f.recipientName.value)) ?? [];
-  const others = known.filter((a) => keyOf(a) !== keyOf(f.recipientAddress.value));
+  const current = known.find((a) => sameAddress(a.address, f.recipientAddress.value));
+  autofill(f.recipientAddressLabel, current?.label);
+  const others = known.filter((a) => a !== current);
   box.hidden = !others.length;
   box.innerHTML = others.length
     ? `<span>Known addresses</span>${others
-        .map((a) => `<button type="button" class="suggestion" data-index="${known.indexOf(a)}" title="${esc(a)}">${esc(a.split('\n').filter(Boolean).slice(0, 2).join(', '))}</button>`)
+        .map((a) => `<button type="button" class="suggestion" data-index="${known.indexOf(a)}" title="${esc(a.address)}">${esc(a.label || a.address.split('\n').filter(Boolean).slice(0, 2).join(', '))}</button>`)
         .join('')}`
     : '';
 }
@@ -834,7 +888,7 @@ $('#address-suggestions').addEventListener('click', (e) => {
   const btn = e.target.closest('.suggestion');
   if (!btn) return;
   const f = form.elements;
-  const address = directory.addresses.get(keyOf(f.recipientName.value))?.[Number(btn.dataset.index)];
+  const address = directory.addresses.get(keyOf(f.recipientName.value))?.[Number(btn.dataset.index)]?.address;
   if (address) {
     f.recipientAddress.value = address;
     f.recipientAddress.dataset.auto = address;
@@ -855,9 +909,10 @@ function openForm(letter = null) {
   const f = form.elements;
   fillDatalists();
   f.recipientAddress.dataset.auto = '';
+  f.recipientAddressLabel.dataset.auto = '';
   f.senderCity.dataset.auto = '';
   if (letter) {
-    for (const key of ['name', 'description', 'senderName', 'senderCity', 'recipientName', 'recipientAddress', 'dateSent', 'trackingNumber']) {
+    for (const key of ['name', 'description', 'senderName', 'senderCity', 'recipientName', 'recipientAddress', 'recipientAddressLabel', 'dateSent', 'trackingNumber']) {
       f[key].value = letter[key] ?? '';
     }
     setCountry(letter.senderCountry);
@@ -895,6 +950,7 @@ form.addEventListener('submit', async (e) => {
       : await api('POST', '/api/letters', data);
     rememberMe(data);
     upsert(letter);
+    shareLabel(letter);
     dialog.close();
     render();
     showView('map');
