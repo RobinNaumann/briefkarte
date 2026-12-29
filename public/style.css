@@ -24,6 +24,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
+body { height: 100dvh; } /* follows the phone's browser bars, where supported */
 
 body {
   font-family: 'Nunito', system-ui, sans-serif;
@@ -68,6 +69,13 @@ button { cursor: pointer; }
 
 .topbar .btn-primary { margin-left: auto; }
 
+/* Top-bar buttons: icon and label side by side; on phones, just the icon. */
+.tab,
+.btn-icon { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+.tab svg,
+.btn-icon svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn-icon svg { stroke-width: 2.5; }
+
 /* ------------------------------------------------------------ controls */
 
 .btn {
@@ -87,6 +95,22 @@ button { cursor: pointer; }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--ink-soft); }
 .btn-small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
 .btn-danger { color: var(--danger); }
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.icon-btn:hover { color: var(--ink); background: var(--line); }
+.icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
 /* Tabs, filters and the sent/received toggle share one look. */
 .tabs,
@@ -182,8 +206,38 @@ main { flex: 1; min-height: 0; }
 /* ------------------------------------------------------------ filters */
 
 .filters { display: flex; flex-direction: column; gap: 0.5rem; }
+.filter-panel { display: flex; flex-direction: column; gap: 0.5rem; }
+.filter-bar { display: flex; gap: 0.5rem; }
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+  background: white;
+}
+
+.filter-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.filter-toggle .chevron { color: var(--ink-soft); transition: transform 0.15s; }
+.filter-toggle[aria-expanded='true'] { border-color: var(--lilac); }
+.filter-toggle[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+
+.filter-badge {
+  min-width: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: var(--r-sm);
+  background: var(--transit);
+  color: white;
+  font-size: 0.72rem;
+  line-height: 1.2rem;
+  text-align: center;
+}
 
 .search {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -464,14 +518,14 @@ main { flex: 1; min-height: 0; }
 
 .route dt { color: var(--ink-soft); font-weight: 700; }
 .route dd { margin: 0; }
-.leaflet-container a.osm-link { color: var(--ink); text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
-.leaflet-container a.osm-link:hover { color: var(--transit); text-decoration-color: currentColor; }
+.popup a.osm-link { color: var(--ink); text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
+@media (hover: hover) { .popup a.osm-link:hover { color: var(--transit); text-decoration-color: currentColor; } }
 
 .popup .small { font-size: 0.8rem; color: var(--ink-soft); margin: 0.25rem 0; }
 .popup .warn { color: var(--danger); font-size: 0.8rem; margin: 0.25rem 0; }
 .popup code { font-size: 0.78rem; }
-.leaflet-container a.dhl-link { color: var(--ink); text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
-.leaflet-container a.dhl-link:hover { color: var(--transit); text-decoration-color: currentColor; }
+.popup a.dhl-link { color: var(--ink); text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
+@media (hover: hover) { .popup a.dhl-link:hover { color: var(--transit); text-decoration-color: currentColor; } }
 
 .popup details { margin-top: 0.5rem; }
 .popup summary { cursor: pointer; font-weight: 700; font-size: 0.8rem; color: var(--ink-soft); }
@@ -492,6 +546,53 @@ main { flex: 1; min-height: 0; }
 
 .popup .buttons { display: flex; gap: 0.4rem; margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .popup .buttons .spacer { flex: 1; }
+.popup .buttons { align-items: center; }
+
+.icon-action {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.icon-action svg { width: 18px; height: 18px; }
+/* The status button shows the letter's current state, in its route's colour. */
+.icon-action.status.transit { color: var(--transit); border-color: var(--transit); background: var(--transit-bg); }
+.icon-action.status.delivered { color: var(--delivered); border-color: var(--delivered); background: var(--delivered-bg); }
+.icon-action.status:hover { background: var(--surface); }
+.icon-action.btn-danger:hover { background: #fdeaea; }
+.icon-action.spinning { cursor: progress; }
+.icon-action.spinning svg { animation: spin 0.9s linear infinite; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* On phones, letter details slide up from the bottom instead of a map popup. */
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  max-height: 70dvh;
+  background: var(--surface);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: 0 -6px 30px rgba(59, 51, 85, 0.22);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  animation: slide-up 0.2s ease-out;
+}
+
+.sheet-close { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 1; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); }
+.sheet .popup header { padding-right: 2.75rem; }
+.sheet .timeline { max-height: none; }
+.sheet .icon-action { width: 42px; height: 42px; }
+.sheet .icon-action svg { width: 20px; height: 20px; }
+
+@keyframes slide-up { from { transform: translateY(100%); } }
 
 /* ------------------------------------------------------------ contacts */
 
@@ -577,10 +678,14 @@ dd .addr-label { font-size: 0.75rem; background: var(--paper); border-radius: va
   box-shadow: 0 20px 60px rgba(59, 51, 85, 0.3);
   width: min(620px, 94vw);
   max-height: 92vh;
+  max-height: 92dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .modal::backdrop { background: rgba(59, 51, 85, 0.35); }
 .modal form { padding: 1.5rem; display: flex; flex-direction: column; gap: 0.9rem; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .modal h2 { font-family: var(--hand); font-size: 1.6rem; margin: 0; line-height: 1; }
 
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
@@ -647,7 +752,18 @@ dd .addr-label { font-size: 0.75rem; background: var(--paper); border-radius: va
 .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--delivered); }
 
 .form-error { color: var(--danger); font-weight: 700; margin: 0; }
-.actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+/* Stays in view while the form scrolls. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin: 0 -1.5rem -1.5rem;
+  padding: 0.75rem 1.5rem 1.5rem;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
 
 /* ------------------------------------------------------------ toast */
 
@@ -673,9 +789,56 @@ dd .addr-label { font-size: 0.75rem; background: var(--paper); border-radius: va
 /* ------------------------------------------------------------ small screens */
 
 @media (max-width: 760px) {
-  .topbar { flex-wrap: wrap; gap: 0.6rem; padding: 0.6rem 1rem; }
+  .topbar { gap: 0.6rem; padding: 0.5rem 0.75rem; }
+  .logo { font-size: 1.45rem; }
+  .logo-icon { width: 26px; height: 26px; }
+  .topbar .label { display: none; }
+  .tab { padding: 0.4rem 0.75rem; }
+  .tab svg { width: 20px; height: 20px; }
+  .topbar .btn-icon { width: 40px; height: 40px; padding: 0; }
+  .topbar .btn-icon svg { width: 20px; height: 20px; }
+
+  /* Map on top, and below it a sidebar that scrolls as a whole, so the
+     letter list is always reachable however tall the filters get. */
   #view-map.active { flex-direction: column-reverse; }
-  .sidebar { width: 100%; height: 45%; border-right: 0; border-top: 1px solid var(--line); }
+  .map-wrap { flex: none; height: 42%; min-height: 180px; }
+  .sidebar {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    gap: 0.7rem;
+    padding: 0.75rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .letter-list { overflow: visible; flex-shrink: 0; }
+  .stat { padding: 0.4rem 0.6rem; }
+  .stat b { font-size: 1.25rem; }
   .legend { display: none; }
+  .focus-bar { top: 0.75rem; bottom: auto; max-width: calc(100% - 1.5rem); }
+  .leaflet-control-attribution { font-size: 9px; }
+  .leaflet-control-zoom { display: none; } /* pinch to zoom instead */
+
+  /* The form fills the screen; Cancel and Save stay pinned at the bottom. */
+  .modal {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+  .modal form { padding: 1rem; gap: 0.8rem; }
+  .actions { margin: 0 -1rem -1rem; padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom)); }
   .cols { grid-template-columns: 1fr; }
+
+  /* Below 16px, iOS zooms into a field on focus and the page overflows. */
+  .search input,
+  .filter-row select,
+  .field input,
+  .field select,
+  .field textarea { font-size: 16px; }
 }
+

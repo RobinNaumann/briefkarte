@@ -20,7 +20,15 @@ const ICONS = {
   sent: svg('<path d="M7 17L17 7M9 7h8v8" />'),
   received: svg('<path d="M17 7L7 17M15 17H7V9" />'),
   envelope: svg('<rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" />'),
+  mailOpen: svg('<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z" /><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10" />'),
+  mailSend: svg('<path d="M12 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7.5" /><path d="M3 6l9 6 9-6" /><path d="M15 18h6M18 15l3 3-3 3" />'),
+  refresh: svg('<path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v3h3M4 13a8 8 0 0 0 14.6 4.5M20 20v-3h-3" />'),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />'),
 };
+
+const iconButton = (action, id, label, icon, extra = '') =>
+  `<button class="btn icon-action${extra}" data-action="${action}" data-id="${id}" aria-label="${label}" title="${label}">${icon}</button>`;
 const directionIcon = (l) => (l.direction === 'sent' ? ICONS.sent : ICONS.received);
 
 // ------------------------------------------------------------------ helpers
@@ -132,6 +140,11 @@ checkTiles().catch(() => {
   toast('Hand-drawn map unavailable, showing the plain map', true);
 });
 
+// On phones the map is too small for a popup, so letter details open in a
+// bottom sheet instead.
+const mobileQuery = matchMedia('(max-width: 760px)');
+const isMobile = () => mobileQuery.matches;
+
 const layers = new Map(); // letter id → { group, pin }
 let didInitialFit = false;
 
@@ -221,11 +234,13 @@ function popupHtml(l) {
       ${missing.length ? `<p class="warn">Couldn't find ${missing.join(' or ')} on the map.</p>` : ''}
       ${events}
       <div class="buttons">
-        <button class="btn btn-small" data-action="toggle-status" data-id="${l.id}">${isTransit(l) ? 'Mark arrived' : 'Mark on the way'}</button>
-        ${l.trackingNumber ? `<button class="btn btn-small" data-action="refresh" data-id="${l.id}" title="Ask DHL for updates">Refresh</button>` : ''}
+        ${isTransit(l)
+          ? iconButton('toggle-status', l.id, 'On the way. Mark arrived', ICONS.mailSend, ' status transit')
+          : iconButton('toggle-status', l.id, 'Arrived. Mark on the way', ICONS.mailOpen, ' status delivered')}
+        ${l.trackingNumber ? iconButton('refresh', l.id, 'Ask DHL for updates', ICONS.refresh) : ''}
         <span class="spacer"></span>
-        <button class="btn btn-small btn-ghost" data-action="edit" data-id="${l.id}">Edit</button>
-        <button class="btn btn-small btn-ghost btn-danger" data-action="delete" data-id="${l.id}">Delete</button>
+        ${iconButton('edit', l.id, 'Edit', ICONS.edit, ' btn-ghost')}
+        ${iconButton('delete', l.id, 'Delete', ICONS.trash, ' btn-ghost btn-danger')}
       </div>
     </div>`;
 }
@@ -264,15 +279,18 @@ function drawLetter(l) {
 
   const pinAt = to ?? travelled.at(-1);
   if (pinAt) {
-    pin = L.marker(pinAt, { icon: pinIcon(l) }).bindPopup(popupHtml(l), { maxWidth: 340 }).addTo(group);
-    pin.on('popupopen', () => state.selectedId !== l.id && select(l.id, { fly: false }));
+    pin = L.marker(pinAt, { icon: pinIcon(l) }).addTo(group);
+    if (!isMobile()) {
+      pin.bindPopup(popupHtml(l), { maxWidth: 340, autoPanPadding: [20, 20] });
+      pin.on('popupopen', () => state.selectedId !== l.id && select(l.id, { fly: false }));
+    }
   }
 
-  // Clicking anywhere on a route focuses that letter.
+  // Clicking anywhere on a route (or the pin, on phones) focuses that letter.
   group.on('click', (e) => {
-    if (e.layer === pin) return; // the pin opens its own popup
+    if (e.layer === pin && pin.getPopup()) return; // the pin opens its own popup
     select(l.id, { fly: false });
-    pin?.openPopup();
+    showDetails(l.id);
   });
   return { group, pin };
 }
@@ -285,7 +303,10 @@ function renderMap() {
     layer.group.addTo(map);
     layers.set(l.id, layer);
   }
-  if (state.selectedId && !layers.has(state.selectedId)) state.selectedId = null;
+  if (state.selectedId && !layers.has(state.selectedId)) {
+    state.selectedId = null;
+    closeDetails();
+  }
   applyFocus();
   if (!didInitialFit && layers.size) {
     fitVisible();
@@ -326,9 +347,35 @@ function flyToLetter(id, openPopup) {
   if (!bounds.isValid()) return;
   // Open the popup once the flight has landed; opening it mid-flight would
   // interrupt the animation and strand the map between zoom levels.
-  if (openPopup) map.once('moveend', () => layer.pin?.openPopup());
+  if (openPopup) map.once('moveend', () => showDetails(id));
   map.flyToBounds(bounds, { padding: [80, 80], maxZoom: 9, duration: 0.8 });
 }
+
+function showDetails(id) {
+  if (!isMobile()) {
+    layers.get(id)?.pin?.openPopup();
+    return;
+  }
+  const letter = state.letters.find((l) => l.id === id);
+  if (!letter) return;
+  $('#sheet-body').innerHTML = popupHtml(letter);
+  $('#sheet-body').scrollTop = 0;
+  $('#letter-sheet').hidden = false;
+}
+
+function closeDetails() {
+  map.closePopup();
+  $('#letter-sheet').hidden = true;
+}
+
+$('#close-sheet').addEventListener('click', () => clearFocus());
+
+// Popups and the sheet are wired up when routes are drawn, so redraw when
+// the layout switches between phone and desktop.
+mobileQuery.addEventListener('change', () => {
+  closeDetails();
+  renderMap();
+});
 
 // ------------------------------------------------------------------ sidebar
 
@@ -371,6 +418,9 @@ function renderFilters() {
   $('#friend-filter').value = friends.has(f.friend) ? f.friend : '';
 
   renderDateRange();
+  const active = [f.status !== 'all', f.direction !== 'all', f.friend, f.from !== null || f.to !== null].filter(Boolean).length;
+  $('#filter-badge').hidden = !active;
+  $('#filter-badge').textContent = active;
   $('#filter-summary').hidden = !isFiltered();
   const n = visibleLetters().length;
   $('#filter-count').textContent = `${n} of ${state.letters.length} ${state.letters.length === 1 ? 'letter' : 'letters'}`;
@@ -465,7 +515,7 @@ $('#refresh-all').addEventListener('click', async () => {
     const { checked, failed, letters } = await api('POST', '/api/refresh');
     clearInterval(poll);
     state.letters = letters.sort((a, b) => (b.dateSent || '').localeCompare(a.dateSent || ''));
-    map.closePopup();
+    closeDetails();
     render();
     toast(failed ? `${failed} of ${checked} couldn't be checked` : `Checked ${checked} ${checked === 1 ? 'letter' : 'letters'}`, failed > 0);
   } catch (err) {
@@ -539,7 +589,7 @@ function select(id, { fly = true, popup = fly } = {}) {
 function clearFocus() {
   if (!state.selectedId) return;
   state.selectedId = null;
-  map.closePopup();
+  closeDetails();
   applyFocus();
 }
 
@@ -670,6 +720,16 @@ $('#search').addEventListener('input', (e) => {
   searchTimer = setTimeout(fitVisible, 600);
 });
 
+// The filters below the search box fold away; remember how the user left them.
+const FILTERS_KEY = 'briefkarte.filtersOpen';
+function setFiltersOpen(open) {
+  $('#filter-panel').hidden = !open;
+  $('#filter-toggle').setAttribute('aria-expanded', String(open));
+  localStorage.setItem(FILTERS_KEY, open ? '1' : '0');
+}
+setFiltersOpen(localStorage.getItem(FILTERS_KEY) === '1');
+$('#filter-toggle').addEventListener('click', () => setFiltersOpen($('#filter-panel').hidden));
+
 $('#clear-filters').addEventListener('click', () => setFilters({ q: '', status: 'all', direction: 'all', friend: '', from: null, to: null }));
 
 $('#letter-list').addEventListener('click', (e) => {
@@ -716,7 +776,7 @@ document.addEventListener('click', async (e) => {
 
   try {
     if (action === 'edit') {
-      map.closePopup();
+      closeDetails();
       openForm(letter);
       return;
     }
@@ -724,14 +784,15 @@ document.addEventListener('click', async (e) => {
       if (!confirm(`Delete "${letter.name}"? This can't be undone.`)) return;
       await api('DELETE', `/api/letters/${id}`);
       state.letters = state.letters.filter((l) => l.id !== id);
-      map.closePopup();
+      closeDetails();
       render();
       toast('Letter deleted');
       return;
     }
     btn.disabled = true;
     if (action === 'refresh') {
-      btn.textContent = 'Asking DHL…';
+      btn.classList.add('spinning');
+      btn.title = 'Asking DHL…';
       upsert(await api('POST', `/api/letters/${id}/refresh`));
       toast('Tracking updated');
     }
@@ -739,11 +800,13 @@ document.addEventListener('click', async (e) => {
       upsert(await api('PUT', `/api/letters/${id}`, { status: isTransit(letter) ? 'delivered' : 'in_transit' }));
       toast(isTransit(letter) ? 'Yay, it arrived!' : 'Back on its way');
     }
-    map.closePopup();
+    closeDetails();
     render();
     select(id);
   } catch (err) {
     btn.disabled = false;
+    btn.classList.remove('spinning');
+    btn.title = btn.getAttribute('aria-label');
     toast(err.message, true);
   }
 });
@@ -929,6 +992,7 @@ function openForm(letter = null) {
 
 $('#add-letter').addEventListener('click', () => openForm());
 $('#cancel-letter').addEventListener('click', () => dialog.close());
+$('#close-letter').addEventListener('click', () => dialog.close());
 
 form.addEventListener('change', (e) => {
   if (e.target.name === 'direction' && !state.editingId) prefillMe(e.target.value);
